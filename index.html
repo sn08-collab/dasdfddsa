@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>포물선 운동 시뮬레이션</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f7f7;
+        }
+        /* 캔버스 컨테이너가 꽉 차도록 설정 */
+        #canvasContainer {
+            width: 100%;
+            aspect-ratio: 4 / 3; /* 4:3 비율 유지 */
+            background-color: #ffffff;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            border-radius: 0.5rem;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+    <div class="max-w-4xl mx-auto bg-white rounded-xl shadow-2xl p-6 md:p-10">
+        <h1 class="text-3xl font-bold text-center text-blue-800 mb-6">포물선 운동 시뮬레이션</h1>
+
+        <!-- 입력 패널 -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
+            <div class="flex flex-col">
+                <label for="initialVelocity" class="text-sm font-medium text-gray-700 mb-1">초기 속도 (v₀, m/s)</label>
+                <input type="number" id="initialVelocity" value="50" min="1" class="p-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+            <div class="flex flex-col">
+                <label for="launchAngle" class="text-sm font-medium text-gray-700 mb-1">발사 각도 (θ, 도)</label>
+                <input type="number" id="launchAngle" value="45" min="0" max="90" class="p-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+            <div class="flex flex-col">
+                <label for="dragCoefficient" class="text-sm font-medium text-gray-700 mb-1">공기 저항 계수 (k/m)</label>
+                <input type="number" id="dragCoefficient" value="0.01" min="0" step="0.001" class="p-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+            <div class="flex items-end space-x-2">
+                <button onclick="startSimulation()" id="startButton" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-lg shadow-md transition duration-200">
+                    시뮬레이션 시작
+                </button>
+                <button onclick="clearHistory()" class="bg-gray-400 hover:bg-gray-500 text-white font-semibold py-2 px-4 rounded-lg shadow-md transition duration-200 text-sm">
+                    기록 지우기
+                </button>
+            </div>
+        </div>
+
+        <!-- 캔버스 및 결과 표시 영역 -->
+        <div class="flex flex-col lg:flex-row gap-6">
+            <div class="lg:w-3/4">
+                <h2 class="text-xl font-semibold text-gray-800 mb-3">궤적 그래프 (거리 vs 높이)</h2>
+                <!-- 캔버스 컨테이너 추가 및 캔버스 ID 수정 -->
+                <div id="canvasContainer">
+                    <canvas id="trajectoryCanvas"></canvas>
+                </div>
+            </div>
+            
+            <!-- 결과 패널 -->
+            <div class="lg:w-1/4 bg-gray-50 p-4 rounded-lg shadow-inner">
+                <h2 class="text-xl font-semibold text-gray-800 mb-3 border-b pb-2">결과</h2>
+                <div class="space-y-2 text-sm">
+                    <p class="font-medium text-gray-600">현재 시간: <span id="timeResult" class="font-bold text-blue-600">0.00 s</span></p>
+                    <p class="font-medium text-gray-600">수평 거리: <span id="distanceResult" class="font-bold text-blue-600">0.00 m</span></p>
+                    <p class="font-medium text-gray-600">현재 높이: <span id="heightResult" class="font-bold text-blue-600">0.00 m</span></p>
+                    <p class="font-medium text-gray-600">최대 높이: <span id="maxHeightResult" class="font-bold text-red-500">0.00 m</span></p>
+                    <p class="font-medium text-gray-600">총 비행 거리: <span id="rangeResult" class="font-bold text-red-500">0.00 m</span></p>
+                </div>
+                <div class="mt-4 pt-3 border-t border-gray-200 text-xs text-gray-500">
+                    <p>중력 가속도 (g): 9.81 m/s²</p>
+                    <p>공기 저항 모델: $F_D \propto v^2$ (항력 계수 k/m 사용)</p>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 단위 변환기 패널 -->
+        <div class="bg-blue-50 border border-blue-200 p-4 rounded-lg shadow-inner mt-8">
+            <h2 class="text-xl font-semibold text-blue-700 mb-4 border-b pb-2">단위 변환기</h2>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                
+                <!-- 1. Velocity Converter (속도 변환) -->
+                <div class="bg-white p-3 rounded-lg border border-blue-100 shadow-sm">
+                    <p class="font-medium text-blue-600 mb-2">속도 변환</p>
+                    <div class="flex items-center space-x-2">
+                        <input type="number" id="velInput" value="50" step="0.1" class="w-1/2 p-2 border border-gray-300 rounded-lg text-sm" oninput="convertUnits()">
+                        <select id="velUnitFrom" class="w-1/4 p-2 border border-gray-300 rounded-lg text-sm" onchange="convertUnits()">
+                            <option value="m/s">m/s</option>
+                            <option value="km/h">km/h</option>
+                            <option value="mph">mph</option>
+                        </select>
+                        <span class="text-lg font-bold text-gray-500">=</span>
+                        <select id="velUnitTo" class="w-1/4 p-2 border border-gray-300 rounded-lg text-sm" onchange="convertUnits()">
+                            <option value="km/h">km/h</option>
+                            <option value="m/s">m/s</option>
+                            <option value="mph">mph</option>
+                        </select>
+                    </div>
+                    <p class="text-sm mt-2 text-gray-700">결과: <span id="velOutput" class="font-bold text-green-600">180.00 km/h</span></p>
+                </div>
+
+                <!-- 2. Angle Converter (각도 변환) -->
+                <div class="bg-white p-3 rounded-lg border border-blue-100 shadow-sm">
+                    <p class="font-medium text-blue-600 mb-2">각도 변환</p>
+                    <div class="flex items-center space-x-2">
+                        <input type="number" id="angleInput" value="45" step="0.1" class="w-1/2 p-2 border border-gray-300 rounded-lg text-sm" oninput="convertUnits()">
+                        <select id="angleUnitFrom" class="w-1/4 p-2 border border-gray-300 rounded-lg text-sm" onchange="convertUnits()">
+                            <option value="deg">도 (deg)</option>
+                            <option value="rad">라디안 (rad)</option>
+                        </select>
+                        <span class="text-lg font-bold text-gray-500">=</span>
+                        <select id="angleUnitTo" class="w-1/4 p-2 border border-gray-300 rounded-lg text-sm" onchange="convertUnits()">
+                            <option value="rad">라디안 (rad)</option>
+                            <option value="deg">도 (deg)</option>
+                        </select>
+                    </div>
+                    <p class="text-sm mt-2 text-gray-700">결과: <span id="angleOutput" class="font-bold text-green-600">0.79 rad</span></p>
+                </div>
+
+                <!-- 3. Length Converter (길이 변환) -->
+                <div class="bg-white p-3 rounded-lg border border-blue-100 shadow-sm">
+                    <p class="font-medium text-blue-600 mb-2">길이 변환</p>
+                    <div class="flex items-center space-x-2">
+                        <input type="number" id="lenInput" value="1000" step="0.1" class="w-1/2 p-2 border border-gray-300 rounded-lg text-sm" oninput="convertUnits()">
+                        <select id="lenUnitFrom" class="w-1/4 p-2 border border-gray-300 rounded-lg text-sm" onchange="convertUnits()">
+                            <option value="m">m</option>
+                            <option value="km">km</option>
+                            <option value="ft">ft</option>
+                        </select>
+                        <span class="text-lg font-bold text-gray-500">=</span>
+                        <select id="lenUnitTo" class="w-1/4 p-2 border border-gray-300 rounded-lg text-sm" onchange="convertUnits()">
+                            <option value="km">km</option>
+                            <option value="m">m</option>
+                            <option value="ft">ft</option>
+                        </select>
+                    </div>
+                    <p class="text-sm mt-2 text-gray-700">결과: <span id="lenOutput" class="font-bold text-green-600">1.00 km</span></p>
+                </div>
+
+                <!-- 4. Mass Converter (질량 변환) -->
+                <div class="bg-white p-3 rounded-lg border border-blue-100 shadow-sm">
+                    <p class="font-medium text-blue-600 mb-2">질량 변환</p>
+                    <div class="flex items-center space-x-2">
+                        <input type="number" id="massInput" value="1" step="0.1" class="w-1/2 p-2 border border-gray-300 rounded-lg text-sm" oninput="convertUnits()">
+                        <select id="massUnitFrom" class="w-1/4 p-2 border border-gray-300 rounded-lg text-sm" onchange="convertUnits()">
+                            <option value="kg">kg</option>
+                            <option value="g">g</option>
+                            <option value="lb">lb</option>
+                        </select>
+                        <span class="text-lg font-bold text-gray-500">=</span>
+                        <select id="massUnitTo" class="w-1/4 p-2 border border-gray-300 rounded-lg text-sm" onchange="convertUnits()">
+                            <option value="g">g</option>
+                            <option value="kg">kg</option>
+                            <option value="lb">lb</option>
+                        </select>
+                    </div>
+                    <p class="text-sm mt-2 text-gray-700">결과: <span id="massOutput" class="font-bold text-green-600">1000.00 g</span></p>
+                </div>
+
+                <!-- 5. Time Converter (시간 변환) -->
+                <div class="bg-white p-3 rounded-lg border border-blue-100 shadow-sm">
+                    <p class="font-medium text-blue-600 mb-2">시간 변환</p>
+                    <div class="flex items-center space-x-2">
+                        <input type="number" id="timeConvertInput" value="3600" step="1" class="w-1/2 p-2 border border-gray-300 rounded-lg text-sm" oninput="convertUnits()">
+                        <select id="timeUnitFrom" class="w-1/4 p-2 border border-gray-300 rounded-lg text-sm" onchange="convertUnits()">
+                            <option value="s">초 (s)</option>
+                            <option value="min">분 (min)</option>
+                            <option value="hr">시간 (hr)</option>
+                        </select>
+                        <span class="text-lg font-bold text-gray-500">=</span>
+                        <select id="timeUnitTo" class="w-1/4 p-2 border border-gray-300 rounded-lg text-sm" onchange="convertUnits()">
+                            <option value="hr">시간 (hr)</option>
+                            <option value="s">초 (s)</option>
+                            <option value="min">분 (min)</option>
+                        </select>
+                    </div>
+                    <p class="text-sm mt-2 text-gray-700">결과: <span id="timeConvertOutput" class="font-bold text-green-600">1.00 hr</span></p>
+                </div>
+                
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // 상수 정의
+        const GRAVITY = 9.81; // 중력 가속도 (m/s^2)
+        const DT = 0.01;      // 시간 간격 (초, Numerical Integration Step)
+        const HISTORY_COLORS = [
+            '#14b8a6', // Teal
+            '#f97316', // Orange
+            '#8b5cf6', // Violet
+            '#34d399', // Green
+            '#9ca3af'  // Gray (for more than 4 history items)
+        ];
+
+        // DOM 요소
+        const canvas = document.getElementById('trajectoryCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // 결과 표시 DOM 요소
+        const timeResult = document.getElementById('timeResult');
+        const distanceResult = document.getElementById('distanceResult');
+        const heightResult = document.getElementById('heightResult');
+        const maxHeightResult = document.getElementById('maxHeightResult');
+        const rangeResult = document.getElementById('rangeResult');
+        
+        // 시뮬레이션 상태 변수
+        let animationFrameId = null;
+        let currentTrajectory = []; // 현재 시뮬레이션 궤적
+        let historyTrajectories = []; // 이전에 완료된 시뮬레이션 궤적들
+        let simulationRunning = false;
+        let maxHeight = 0;
+        let maxRange = 0; // 모든 궤적의 최대 사거리 기록
+        let scaleX = 1;
+        let scaleY = 1;
+        
+        let params = {
+            v0: 0,
+            angleRad: 0,
+            dragCoeff: 0
+        };
+
+        // --- 단위 변환 함수 (이전과 동일) ---
+        function convertUnits() {
+            // 1. 속도 변환 (Base: m/s)
+            const velInput = parseFloat(document.getElementById('velInput').value);
+            const velUnitFrom = document.getElementById('velUnitFrom').value;
+            const velUnitTo = document.getElementById('velUnitTo').value;
+            const velOutputElement = document.getElementById('velOutput');
+
+            if (!isNaN(velInput)) {
+                let base_ms = 0; // m/s로 변환
+                if (velUnitFrom === 'm/s') base_ms = velInput;
+                else if (velUnitFrom === 'km/h') base_ms = velInput / 3.6; // 1 km/h = 1/3.6 m/s
+                else if (velUnitFrom === 'mph') base_ms = velInput / 2.237; // 1 mph ≈ 1/2.237 m/s
+
+                let result = 0;
+                if (velUnitTo === 'm/s') result = base_ms;
+                else if (velUnitTo === 'km/h') result = base_ms * 3.6;
+                else if (velUnitTo === 'mph') result = base_ms * 2.237;
+                
+                velOutputElement.textContent = `${result.toFixed(2)} ${velUnitTo}`;
+            } else {
+                 velOutputElement.textContent = `유효하지 않은 입력`;
+            }
+
+            // 2. 각도 변환 (Base: deg)
+            const angleInput = parseFloat(document.getElementById('angleInput').value);
+            const angleUnitFrom = document.getElementById('angleUnitFrom').value;
+            const angleUnitTo = document.getElementById('angleUnitTo').value;
+            const angleOutputElement = document.getElementById('angleOutput');
+
+            if (!isNaN(angleInput)) {
+                let base_deg = 0; // 도(deg)로 변환
+                if (angleUnitFrom === 'deg') base_deg = angleInput;
+                else if (angleUnitFrom === 'rad') base_deg = angleInput * (180 / Math.PI);
+
+                let result = 0;
+                if (angleUnitTo === 'deg') result = base_deg;
+                else if (angleUnitTo === 'rad') result = base_deg * (Math.PI / 180);
+
+                angleOutputElement.textContent = `${result.toFixed(2)} ${angleUnitTo}`;
+            } else {
+                 angleOutputElement.textContent = `유효하지 않은 입력`;
+            }
+
+            // 3. 길이 변환 (Base: m)
+            const lenInput = parseFloat(document.getElementById('lenInput').value);
+            const lenUnitFrom = document.getElementById('lenUnitFrom').value;
+            const lenUnitTo = document.getElementById('lenUnitTo').value;
+            const lenOutputElement = document.getElementById('lenOutput');
+
+            if (!isNaN(lenInput)) {
+                let base_m = 0; // 미터(m)로 변환
+                if (lenUnitFrom === 'm') base_m = lenInput;
+                else if (lenUnitFrom === 'km') base_m = lenInput * 1000;
+                else if (lenUnitFrom === 'ft') base_m = lenInput * 0.3048; // 1 ft = 0.3048 m
+
+                let result = 0;
+                if (lenUnitTo === 'm') result = base_m;
+                else if (lenUnitTo === 'km') result = base_m / 1000;
+                else if (lenUnitTo === 'ft') result = base_m / 0.3048;
+
+                lenOutputElement.textContent = `${result.toFixed(2)} ${lenUnitTo}`;
+            } else {
+                 lenOutputElement.textContent = `유효하지 않은 입력`;
+            }
+
+            // 4. 질량 변환 (Base: kg)
+            const massInput = parseFloat(document.getElementById('massInput').value);
+            const massUnitFrom = document.getElementById('massUnitFrom').value;
+            const massUnitTo = document.getElementById('massUnitTo').value;
+            const massOutputElement = document.getElementById('massOutput');
+
+            if (!isNaN(massInput)) {
+                let base_kg = 0; // kg로 변환
+                if (massUnitFrom === 'kg') base_kg = massInput;
+                else if (massUnitFrom === 'g') base_kg = massInput / 1000;
+                else if (massUnitFrom === 'lb') base_kg = massInput * 0.453592; // 1 lb ≈ 0.453592 kg
+
+                let result = 0;
+                if (massUnitTo === 'kg') result = base_kg;
+                else if (massUnitTo === 'g') result = base_kg * 1000;
+                else if (massUnitTo === 'lb') result = base_kg / 0.453592;
+                
+                massOutputElement.textContent = `${result.toFixed(2)} ${massUnitTo}`;
+            } else {
+                 massOutputElement.textContent = `유효하지 않은 입력`;
+            }
+
+            // 5. 시간 변환 (Base: s)
+            const timeConvertInput = parseFloat(document.getElementById('timeConvertInput').value);
+            const timeUnitFrom = document.getElementById('timeUnitFrom').value;
+            const timeUnitTo = document.getElementById('timeUnitTo').value;
+            const timeConvertOutputElement = document.getElementById('timeConvertOutput');
+
+            if (!isNaN(timeConvertInput)) {
+                let base_s = 0; // 초(s)로 변환
+                if (timeUnitFrom === 's') base_s = timeConvertInput;
+                else if (timeUnitFrom === 'min') base_s = timeConvertInput * 60;
+                else if (timeUnitFrom === 'hr') base_s = timeConvertInput * 3600;
+
+                let result = 0;
+                if (timeUnitTo === 's') result = base_s;
+                else if (timeUnitTo === 'min') result = base_s / 60;
+                else if (timeUnitTo === 'hr') result = base_s / 3600;
+
+                timeConvertOutputElement.textContent = `${result.toFixed(2)} ${timeUnitTo}`;
+            } else {
+                 timeConvertOutputElement.textContent = `유효하지 않은 입력`;
+            }
+        }
+
+
+        // --- 유틸리티 함수 ---
+
+        /**
+         * 캔버스 크기를 조정하고 DPI를 보정합니다.
+         */
+        function resizeCanvas() {
+            // 캔버스 컨테이너를 기준으로 크기를 가져옵니다.
+            const container = document.getElementById('canvasContainer');
+            const rect = container.getBoundingClientRect();
+            
+            // 캔버스 내부 해상도 설정 (고해상도 지원)
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = rect.width * dpr;
+            canvas.height = rect.height * dpr;
+            ctx.scale(dpr, dpr);
+        }
+        
+        /**
+         * 시뮬레이션 데이터를 초기화하고 파라미터를 설정합니다.
+         */
+        function setupSimulation() {
+            // 입력 값 읽기
+            const v0 = parseFloat(document.getElementById('initialVelocity').value);
+            const angleDeg = parseFloat(document.getElementById('launchAngle').value);
+            const dragCoeff = parseFloat(document.getElementById('dragCoefficient').value);
+
+            if (isNaN(v0) || v0 <= 0 || isNaN(angleDeg) || angleDeg < 0 || angleDeg > 90 || isNaN(dragCoeff) || dragCoeff < 0) {
+                console.error("잘못된 입력 값.");
+                return false;
+            }
+
+            params = {
+                v0: v0,
+                angleRad: angleDeg * (Math.PI / 180), // 라디안으로 변환
+                dragCoeff: dragCoeff, // k/m
+                x: 0,
+                y: 0,
+                vx: v0 * Math.cos(angleDeg * (Math.PI / 180)),
+                vy: v0 * Math.sin(angleDeg * (Math.PI / 180)),
+                time: 0
+            };
+
+            currentTrajectory = [{ x: 0, y: 0, time: 0 }];
+            maxHeight = 0;
+            rangeResult.textContent = '0.00 m';
+            
+            return true;
+        }
+
+        /**
+         * 모든 궤적 (현재 및 기록)의 최대 X/Y 값을 찾습니다.
+         * @returns {{maxX: number, maxY: number}}
+         */
+        function getGlobalMaxes() {
+            let maxX = 0;
+            let maxY = 0;
+
+            const allTrajectories = [...historyTrajectories, currentTrajectory];
+
+            allTrajectories.forEach(traj => {
+                if (traj.length === 0) return;
+                
+                // 현재 최대 높이 업데이트 (시뮬레이션 중인 경우)
+                if (traj === currentTrajectory) {
+                    maxY = Math.max(maxY, maxHeight);
+                    maxX = Math.max(maxX, traj.length > 0 ? traj[traj.length - 1].x : 0);
+                } else {
+                    // 기록된 궤적은 이미 최대 높이를 포함하고 있다고 가정하거나, 배열에서 직접 계산
+                    const trajMaxY = traj.reduce((max, p) => Math.max(max, p.y), 0);
+                    const trajMaxX = traj.length > 0 ? traj[traj.length - 1].x : 0;
+                    maxY = Math.max(maxY, trajMaxY);
+                    maxX = Math.max(maxX, trajMaxX);
+                }
+            });
+            
+            // 최소한의 축 크기 확보 (예: 100)
+            maxX = Math.max(maxX * 1.1, 50); 
+            maxY = Math.max(maxY * 1.2, 50); 
+            
+            return { maxX, maxY };
+        }
+
+        /**
+         * 캔버스에 축과 그리드를 그립니다.
+         * @param {number} maxX - 최대 X값
+         * @param {number} maxY - 최대 Y값
+         */
+        function drawAxes(maxX, maxY) {
+            const canvasWidth = canvas.clientWidth;
+            const canvasHeight = canvas.clientHeight;
+            
+            ctx.clearRect(0, 0, canvasWidth, canvasHeight);
+
+            // 여백 설정 (픽셀)
+            const margin = 40;
+            const plotWidth = canvasWidth - 2 * margin;
+            const plotHeight = canvasHeight - 2 * margin;
+
+            // 좌표 변환 (0,0)을 좌측 하단으로 이동
+            ctx.save(); // 현재 변환 상태 저장
+            ctx.translate(margin, canvasHeight - margin); 
+
+            // 눈금 간격 설정
+            const gridIntervalX = Math.ceil(maxX / 5 / 10) * 10 || 10; // 10단위로 올림
+            const gridIntervalY = Math.ceil(maxY / 5 / 10) * 10 || 10;
+            
+            // 스케일 계산 (데이터 단위 -> 픽셀 단위)
+            scaleX = plotWidth / maxX;
+            scaleY = plotHeight / maxY;
+            
+            // --- 그리드 라인 그리기 ---
+            ctx.strokeStyle = '#e0e0e0';
+            ctx.lineWidth = 0.5;
+            ctx.font = '10px Inter';
+            ctx.fillStyle = '#666';
+
+            // Y축 그리드 (수평선)
+            for (let i = 0; i < maxY; i += gridIntervalY) {
+                const yPos = -i * scaleY; // Y축은 위로 증가하므로 음수
+                ctx.beginPath();
+                ctx.moveTo(0, yPos);
+                ctx.lineTo(plotWidth, yPos);
+                ctx.stroke();
+                // Y축 레이블
+                ctx.fillText(i.toFixed(0), -25, yPos + 3);
+            }
+
+            // X축 그리드 (수직선)
+            for (let i = 0; i < maxX; i += gridIntervalX) {
+                const xPos = i * scaleX;
+                ctx.beginPath();
+                ctx.moveTo(xPos, 0);
+                ctx.lineTo(xPos, -plotHeight);
+                ctx.stroke();
+                // X축 레이블
+                ctx.fillText(i.toFixed(0), xPos - 10, 15);
+            }
+            
+            // --- 축 그리기 ---
+            ctx.strokeStyle = '#333';
+            ctx.lineWidth = 2; // 축을 더 명확하게 표시합니다.
+
+            // X축 (수평)
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(plotWidth, 0);
+            ctx.stroke();
+
+            // Y축 (수직)
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(0, -plotHeight);
+            ctx.stroke();
+            
+            // 축 제목 (원점 복원 후 그립니다)
+            ctx.restore(); // 변환 상태 복원
+            
+            ctx.fillStyle = '#333';
+            ctx.font = '12px Inter';
+            // X축 제목
+            ctx.fillText('수평 거리 (m)', canvasWidth / 2 - 30, canvasHeight - 5);
+            // Y축 제목 (회전)
+            ctx.save();
+            ctx.translate(15, canvasHeight / 2 + 30);
+            ctx.rotate(-Math.PI / 2); // 90도 회전
+            ctx.fillText('높이 (m)', 0, 0);
+            ctx.restore();
+        }
+
+        /**
+         * 주어진 궤적을 캔버스에 그립니다.
+         * @param {Array<Object>} traj - 궤적 데이터
+         * @param {string} color - 선 색깔
+         * @param {number} lineWidth - 선 두께
+         */
+        function drawSingleTrajectory(traj, color, lineWidth) {
+            if (traj.length < 2) return;
+
+            ctx.beginPath();
+            ctx.strokeStyle = color;
+            ctx.lineWidth = lineWidth;
+            
+            // 시작점 (0, 0)
+            ctx.moveTo(traj[0].x * scaleX, -traj[0].y * scaleY);
+
+            for (let i = 1; i < traj.length; i++) {
+                const p = traj[i];
+                // Y좌표는 캔버스에서 아래로 증가하므로 -p.y * scaleY
+                ctx.lineTo(p.x * scaleX, -p.y * scaleY);
+            }
+            ctx.stroke();
+        }
+
+        /**
+         * 시뮬레이션 데이터를 사용하여 캔버스에 궤적을 그립니다.
+         */
+        function drawTrajectory() {
+            const { maxX, maxY } = getGlobalMaxes();
+            
+            drawAxes(maxX, maxY); // 축과 그리드를 먼저 그립니다.
+
+            const canvasWidth = canvas.clientWidth;
+            const canvasHeight = canvas.clientHeight;
+            const margin = 40;
+
+            // 캔버스 좌표계로 다시 이동 (축과 동일한 변환 적용)
+            ctx.save();
+            ctx.translate(margin, canvasHeight - margin);
+
+            // 1. 히스토리 궤적 그리기 (이전 궤적)
+            historyTrajectories.forEach((traj, index) => {
+                const color = HISTORY_COLORS[index % HISTORY_COLORS.length];
+                drawSingleTrajectory(traj, color, 2);
+            });
+
+            // 2. 현재 궤적 그리기
+            drawSingleTrajectory(currentTrajectory, '#3b82f6', 3); // 파란색
+            
+
+            // 3. 물체(공) 그리기 (가장 최신 위치)
+            const lastP = currentTrajectory[currentTrajectory.length - 1];
+            if (lastP) {
+                ctx.fillStyle = '#ef4444'; // 빨간색
+                ctx.beginPath();
+                ctx.arc(lastP.x * scaleX, -lastP.y * scaleY, 5, 0, 2 * Math.PI); // 반지름 5px
+                ctx.fill();
+            }
+
+            ctx.restore(); // 변환 상태 복원
+        }
+
+        /**
+         * 오일러 방법을 이용한 수치 해석 업데이트 (공기 저항 포함)
+         */
+        function updatePhysics(p) {
+            // 현재 속도 (v)
+            const v = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+            
+            // 공기 저항력 (F_D = k * v^2)
+            const dragForce = p.dragCoeff * v * v;
+            
+            // 가속도 계산 (F = ma => a = F/m. m=1kg라고 가정하고 dragCoeff가 k/m 임)
+            // 항력의 방향은 속도의 반대 방향
+            const ax = -(dragForce * p.vx / v); // x방향 항력
+            const ay = -GRAVITY - (dragForce * p.vy / v); // y방향 항력 + 중력
+            
+            // 속도 업데이트 (Euler Method)
+            p.vx += ax * DT;
+            p.vy += ay * DT;
+            
+            // 위치 업데이트
+            p.x += p.vx * DT;
+            p.y += p.vy * DT;
+            
+            p.time += DT;
+
+            // 최대 높이 및 사거리 업데이트
+            maxHeight = Math.max(maxHeight, p.y);
+            maxRange = Math.max(maxRange, p.x);
+
+            // 결과 표시 업데이트
+            timeResult.textContent = `${p.time.toFixed(2)} s`;
+            distanceResult.textContent = `${p.x.toFixed(2)} m`;
+            heightResult.textContent = `${p.y.toFixed(2)} m`;
+            maxHeightResult.textContent = `${maxHeight.toFixed(2)} m`;
+
+            // 바닥에 도달하면 시뮬레이션 종료
+            if (p.y < 0) {
+                // 마지막 지점이 음수가 되지 않도록 보간하여 0으로 만듭니다.
+                const lastX = currentTrajectory.length > 0 ? currentTrajectory[currentTrajectory.length - 1].x : 0;
+                rangeResult.textContent = `${lastX.toFixed(2)} m`;
+                stopSimulation(true); // 완료된 시뮬레이션으로 중지
+                return;
+            }
+
+            // 궤적 기록
+            currentTrajectory.push({ x: p.x, y: p.y, time: p.time });
+        }
+        
+        /**
+         * 메인 애니메이션/시뮬레이션 루프
+         */
+        function gameLoop() {
+            if (!simulationRunning) return;
+
+            // 1프레임당 N번의 물리 업데이트를 수행합니다.
+            // 물리 계산이 너무 느리지 않게 적당히 반복
+            for (let i = 0; i < 5; i++) {
+                updatePhysics(params);
+                if (!simulationRunning) break; 
+            }
+            
+            drawTrajectory();
+            
+            animationFrameId = requestAnimationFrame(gameLoop);
+        }
+
+        /**
+         * 시뮬레이션을 시작합니다.
+         */
+        function startSimulation() {
+            // 이전 궤적을 히스토리에 저장 (중지/완료된 경우)
+            if (currentTrajectory.length > 1) {
+                historyTrajectories.unshift(currentTrajectory); // 가장 최근 궤적을 앞에 추가
+            }
+
+            if (!setupSimulation()) return; // 파라미터 설정 및 유효성 검사
+
+            stopSimulation(false); // 이전 애니메이션 중지
+
+            simulationRunning = true;
+            document.getElementById('startButton').textContent = '시뮬레이션 중지';
+            document.getElementById('startButton').onclick = () => stopSimulation(false);
+
+            // 루프 시작
+            animationFrameId = requestAnimationFrame(gameLoop);
+        }
+        
+        /**
+         * 시뮬레이션을 중지합니다.
+         * @param {boolean} isCompleted - 시뮬레이션이 완료(바닥에 닿음)되어 중지되었는지 여부
+         */
+        function stopSimulation(isCompleted) {
+            if (animationFrameId) {
+                cancelAnimationFrame(animationFrameId);
+                animationFrameId = null;
+            }
+            simulationRunning = false;
+            
+            document.getElementById('startButton').textContent = '시뮬레이션 재시작';
+            document.getElementById('startButton').onclick = startSimulation;
+            
+            // 중지 시, 현재까지의 궤적을 히스토리에 저장하지 않습니다.
+            // historyTrajectories.unshift(currentTrajectory); // 이것을 startSimulation으로 옮김
+        }
+        
+        /**
+         * 궤적 기록을 모두 지우고 그래프를 초기화합니다.
+         */
+        function clearHistory() {
+            historyTrajectories = [];
+            currentTrajectory = [];
+            maxHeight = 0;
+            maxRange = 0;
+            // 결과 창 초기화
+            timeResult.textContent = '0.00 s';
+            distanceResult.textContent = '0.00 m';
+            heightResult.textContent = '0.00 m';
+            maxHeightResult.textContent = '0.00 m';
+            rangeResult.textContent = '0.00 m';
+
+            drawAxes(100, 100); // 초기 빈 그래프
+        }
+
+
+        // --- 초기화 ---
+        function initializeApp() {
+            resizeCanvas();
+            setupSimulation();
+            drawAxes(100, 100); // 초기 빈 그래프 (maxX, maxY를 100으로 설정)
+            
+            // 결과 창 초기화
+            timeResult.textContent = '0.00 s';
+            distanceResult.textContent = '0.00 m';
+            heightResult.textContent = '0.00 m';
+            maxHeightResult.textContent = '0.00 m';
+            rangeResult.textContent = '0.00 m';
+
+            // 단위 변환기 초기 실행
+            convertUnits();
+        }
+
+        window.addEventListener('resize', () => {
+             resizeCanvas();
+             // 크기 변경 시 그래프를 다시 그립니다.
+             drawTrajectory();
+        });
+
+        // DOM 로드 완료 후 초기화 함수를 호출하여 캔버스 크기 문제를 해결합니다.
+        window.addEventListener('load', initializeApp); 
+    </script>
+</body>
+</html>
